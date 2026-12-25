@@ -3,6 +3,7 @@ import path from 'node:path';
 import yargs from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import env from './env.ts';
+import { candidateKey, compactName, normalizeText, parseMarkdownLink, splitMarkdownRow } from './parse.ts';
 
 interface ResultRow {
 	id: string;
@@ -47,12 +48,7 @@ interface DetailData {
 	raw: string;
 }
 
-interface Args {
-	port: number;
-	open: boolean;
-}
-
-const args = (await yargs(hideBin(process.argv))
+const args = await yargs(hideBin(process.argv))
 	.scriptName('travel-surfing-planner')
 	.option('port', {
 		type: 'number',
@@ -65,7 +61,7 @@ const args = (await yargs(hideBin(process.argv))
 		describe: 'Open the viewer in the default browser.',
 	})
 	.strict()
-	.parseAsync()) as Args;
+	.parseAsync();
 
 const rootDir = path.resolve(import.meta.dir, '..');
 
@@ -79,7 +75,7 @@ const server = Bun.serve({
 		}
 
 		if (url.pathname === '/api/results') {
-			return jsonResponse(await readResults());
+			return Response.json(await readResults(), { headers: { 'cache-control': 'no-store' } });
 		}
 
 		if (url.pathname === '/favicon.svg') {
@@ -104,15 +100,6 @@ function htmlResponse(body: string): Response {
 	return new Response(body, {
 		headers: {
 			'content-type': 'text/html; charset=utf-8',
-		},
-	});
-}
-
-function jsonResponse(value: unknown): Response {
-	return new Response(JSON.stringify(value), {
-		headers: {
-			'content-type': 'application/json; charset=utf-8',
-			'cache-control': 'no-store',
 		},
 	});
 }
@@ -238,53 +225,6 @@ async function readPlaceCandidates(): Promise<PlaceCandidate[]> {
 	}
 
 	return [...candidates.values()];
-}
-
-function candidateKey(country: string, name: string): string {
-	return `${normalizeText(country)}:${compactName(name)}`;
-}
-
-function splitMarkdownRow(line: string): string[] {
-	const cells: string[] = [];
-	let current = '';
-	let escaped = false;
-
-	for (let index = 1; index < line.length - 1; index++) {
-		const character = line[index];
-
-		if (escaped) {
-			current += character;
-			escaped = false;
-			continue;
-		}
-
-		if (character === '\\') {
-			escaped = true;
-			continue;
-		}
-
-		if (character === '|') {
-			cells.push(current.trim());
-			current = '';
-			continue;
-		}
-
-		current += character;
-	}
-
-	cells.push(current.trim());
-	return cells;
-}
-
-function parseMarkdownLink(value: string): { text: string; href: string } | undefined {
-	const match = value.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-	if (!match?.[1] || !match[2]) {
-		return undefined;
-	}
-	return {
-		text: match[1].replace(/\\\|/g, '|'),
-		href: match[2],
-	};
 }
 
 function parseDetailMarkdown(markdown: string): DetailData {
@@ -466,20 +406,6 @@ function parseRatingValue(value: string): number | undefined {
 		return undefined;
 	}
 	return Number(match[0]);
-}
-
-function compactName(value: string): string {
-	return normalizeText(value).replace(/[^a-z0-9]/g, '');
-}
-
-function normalizeText(value: string): string {
-	return value
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/&amp;/g, '&')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
 }
 
 function tokenOverlap(left: string, right: string): number {
@@ -1113,10 +1039,6 @@ function renderPage(): string {
 
 			.controls select[multiple] {
 				min-height: 74px;
-			}
-
-			main {
-				min-height: 0;
 			}
 
 			main:not(.detail-closed) .detail {

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { parseMarkdownLink, splitMarkdownRow } from '../src/parse';
 
 interface ResultRow {
 	line: string;
@@ -161,49 +162,6 @@ function parseResultRows(markdown: string): ResultRow[] {
 		});
 	}
 	return rows;
-}
-
-function splitMarkdownRow(line: string): string[] {
-	const cells: string[] = [];
-	let current = '';
-	let escaped = false;
-
-	for (let index = 1; index < line.length - 1; index++) {
-		const character = line[index];
-
-		if (escaped) {
-			current += character;
-			escaped = false;
-			continue;
-		}
-
-		if (character === '\\') {
-			escaped = true;
-			continue;
-		}
-
-		if (character === '|') {
-			cells.push(current.trim());
-			current = '';
-			continue;
-		}
-
-		current += character;
-	}
-
-	cells.push(current.trim());
-	return cells;
-}
-
-function parseMarkdownLink(value: string): { text: string; href: string } | undefined {
-	const match = value.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-	if (!match?.[1] || !match[2]) {
-		return undefined;
-	}
-	return {
-		text: match[1].replace(/\\\|/g, '|'),
-		href: match[2],
-	};
 }
 
 function escapeMarkdownCell(value: string): string {
