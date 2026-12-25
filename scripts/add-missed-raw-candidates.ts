@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { candidateKey, normalizeText, parseMarkdownLink, splitMarkdownRow } from '../src/parse';
 
 interface Candidate {
 	sourceQuery?: string;
@@ -111,49 +112,6 @@ function parseResultRows(markdown: string): ResultRow[] {
 	return rows;
 }
 
-function splitMarkdownRow(line: string): string[] {
-	const cells: string[] = [];
-	let current = '';
-	let escaped = false;
-
-	for (let index = 1; index < line.length - 1; index++) {
-		const character = line[index];
-
-		if (escaped) {
-			current += character;
-			escaped = false;
-			continue;
-		}
-
-		if (character === '\\') {
-			escaped = true;
-			continue;
-		}
-
-		if (character === '|') {
-			cells.push(current.trim());
-			current = '';
-			continue;
-		}
-
-		current += character;
-	}
-
-	cells.push(current.trim());
-	return cells;
-}
-
-function parseMarkdownLink(value: string): { text: string; href: string } | undefined {
-	const match = value.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-	if (!match?.[1] || !match[2]) {
-		return undefined;
-	}
-	return {
-		text: match[1].replace(/\\\|/g, '|'),
-		href: match[2],
-	};
-}
-
 function candidateToResultRow(candidate: Candidate, usedFiles: Set<string>): ResultRow {
 	const detailFile = uniqueDetailFile(candidate, usedFiles);
 	const rating = formatRating(candidate);
@@ -233,7 +191,7 @@ function renderResult(markdown: string, additions: ResultRow[]): string {
 	}
 
 	const rows = additions
-		.sort((left, right) => {
+		.toSorted((left, right) => {
 			const country = left.country.localeCompare(right.country);
 			if (country) return country;
 			const rating = parseRatingValue(right.rating) - parseRatingValue(left.rating);
@@ -277,7 +235,7 @@ function renderEvaluation(markdown: string, additions: ResultRow[]): string {
 		`## Counts\n\n| decision | count |\n| --- | ---: |\n${countRows}\n`,
 	);
 	const rows = additions
-		.sort((left, right) => left.country.localeCompare(right.country) || left.name.localeCompare(right.name))
+		.toSorted((left, right) => left.country.localeCompare(right.country) || left.name.localeCompare(right.name))
 		.map(
 			row =>
 				`| included_missed_raw_candidate_needs_confirmation | ${escapeMarkdownCell(row.country)} | ${escapeMarkdownCell(row.city)} | ${escapeMarkdownCell(row.name)} | raw/country discovery candidate missed by previous top-school evaluation; no affirmative exclusion evidence in stored data | [detail](${row.detailFile}) |`,
@@ -294,11 +252,11 @@ function renderAudit(
 ): string {
 	const countryCounts = countBy(additions, row => row.country);
 	const rows = [...countryCounts.entries()]
-		.sort(([left], [right]) => left.localeCompare(right))
+		.toSorted(([left], [right]) => left.localeCompare(right))
 		.map(([country, count]) => `| ${country} | ${count} |`)
 		.join('\n');
 	const topMisses = [...additions]
-		.sort((left, right) => parseRatingValue(right.rating) - parseRatingValue(left.rating))
+		.toSorted((left, right) => parseRatingValue(right.rating) - parseRatingValue(left.rating))
 		.slice(0, 25)
 		.map(
 			row =>
@@ -369,24 +327,6 @@ function formatRating(candidate: Candidate): string {
 function parseRatingValue(value: string): number {
 	const match = value.match(/\d+(?:\.\d+)?/);
 	return match?.[0] ? Number(match[0]) : 0;
-}
-
-function candidateKey(country: string, name: string): string {
-	return `${normalizeText(country)}\0${compactName(name)}`;
-}
-
-function compactName(value: string): string {
-	return normalizeText(value).replace(/[^a-z0-9]/g, '');
-}
-
-function normalizeText(value: string): string {
-	return value
-		.toLowerCase()
-		.normalize('NFKD')
-		.replace(/[\u0300-\u036f]/g, '')
-		.replace(/&amp;/g, '&')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
 }
 
 function slugify(value: string): string {
